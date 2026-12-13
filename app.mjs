@@ -185,7 +185,17 @@ function guideMotion(people,consistent){
  liveTip=current===next?current:'';
  updateLiveCaption();
 }
+// A dialog's close event can arrive after the next shutter press. Release
+// the old JPEG and its canvas before the next preview can take ownership.
+function releaseReview(){
+ clearReview?.();
+ clearReview=null;
+}
 function modal(title,html){
+ // Each replacement owns a new ID. A dismissed analysis must not mistake
+ // a freshly reopened dialog (especially a photo) for its original panel.
+ const id=++scanID;
+ releaseReview();
  if(!sheet.open&&source==='live'){
   withdrawMotion();
   if(liveWatch){liveWatch.retry();clearSuggestion()}
@@ -193,15 +203,16 @@ function modal(title,html){
  $('heading').textContent=title;$('content').innerHTML=html;
  if(!sheet.open)sheet.showModal();
  sheet.scrollTop=0;
+ return id;
 }
-function close(){sheet.close()}
+function close(){releaseReview();sheet.close()}
 function closeAnalysis(){
  if(!sheet.open||!['识别场景','画面分析','选择景点','挑选拍法'].includes($('heading').textContent))return;
  ++scanID;close();
 }
 $('close').onclick=close;
 sheet.onclick=e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}};
-sheet.onclose=()=>{if(sheet.open)return;scanID++;clearReview?.();clearReview=null;$('content').replaceChildren()};
+sheet.onclose=()=>{if(sheet.open)return;scanID++;releaseReview();$('content').replaceChildren()};
 function details(){
  const c=card();
  return '<div class="meta">'+c.spot+'　/　'+(index+1)+' · 3</div><h1>'+c.title+'</h1>'+
@@ -317,7 +328,7 @@ async function snapshotPeople(frame){
 }
 async function meter(){
  if(!canInspect())return;
- const token=epoch,id=++scanID;
+ const token=epoch;
  let latest=report;
  if(source==='demo'){
   modal('画面分析','<p>打开相机或导入照片后，可按现场光线、构图和人物姿势推荐拍法。</p><div id="suggestions"></div><small>以下是当前拍法的攻略。</small>'+details());
@@ -325,7 +336,7 @@ async function meter(){
   return;
  }
  if(!latest||source==='live'&&performance.now()-measuredAt>1800){
-  modal('画面分析','<p>正在检查光线、人物与背景…</p>');
+  const id=modal('画面分析','<p>正在检查光线、人物与背景…</p>');
   const current=()=>id===scanID&&token===epoch&&sheet.open;
   try{
    const frame=drawFrame(360);
@@ -578,18 +589,17 @@ function watchScene(token){
 }
 async function scan(){
  if(!canInspect())return;
- const id=++scanID,token=epoch;
+ const token=epoch;
  const knownPhoto=source==='photo'&&guide?report?.context:null;
- const valid=()=>id===scanID&&token===epoch&&sheet.open;
- modal('识别场景','<p id="progress">正在本机对照六个景点的参考照片…</p>'+
+ const id=modal('识别场景','<p id="progress">正在本机对照六个景点的参考照片…</p>'+
    '<button class="wide" id="quickChoice">直接按当前画面推荐</button>');
+ const valid=()=>id===scanID&&token===epoch&&sheet.open;
  try{
   clearSuggestion();
   const frame=drawFrame(360);
   const samePicture=()=>knownPhoto||composition(pixelsOf(frame));
   const show=(pick,context,note='',scores,points=0,pair=false,views=false)=>{
    if(!valid())return;
-   ++scanID;
    if(context.blocked){pick=-1;note='画面太暗或太亮，可先手选景点'}
    const p=pick<0?GENERAL:pick;
    const keep=manual&&place!==GENERAL&&place!==p;
